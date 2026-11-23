@@ -170,8 +170,13 @@ func (u *complaintUseCase) CreateComplaint(complaint *domain.Complaint) error {
 		"complaint",
 	)
 
+	muni, _ := u.muniRepo.GetFirst()
 	deptID := ""
-	if complaint.DepartmentId != nil {
+	if muni != nil && muni.ComplaintMode == "central" {
+		// ในโหมดรวมศูนย์ เรื่องร้องเรียนใหม่ทั้งหมดต้องเข้าศูนย์รับเรื่องร้องทุกข์กลางก่อนเท่านั้น (department_id = NULL)
+		// กองงานจะยังไม่ได้รับ Noti จนกว่าเจ้าหน้าที่ศูนย์จะพิจารณาและกดจ่ายงาน (Forward)
+		deptID = ""
+	} else if complaint.DepartmentId != nil {
 		deptID = *complaint.DepartmentId
 	}
 	SendNotificationToDepartment(
@@ -395,7 +400,8 @@ func (u *complaintUseCase) ForwardComplaint(id string, departmentID string, desc
 		return err
 	}
 
-	SendNotificationToDepartment(
+	SendNotificationToDepartmentWithModule(
+		"complaint",
 		departmentID,
 		"Managers",
 		"มีเรื่องร้องเรียนใหม่ส่งมอบหมายเข้ามา",
@@ -608,12 +614,9 @@ func (u *complaintUseCase) RejectComplaint(id string, reason string, adminID str
 		"complaint",
 	)
 
-	deptID := ""
-	if complaint.DepartmentId != nil {
-		deptID = *complaint.DepartmentId
-	}
-	SendNotificationToDepartment(
-		deptID,
+	SendNotificationToDepartmentWithModule(
+		"complaint_center",
+		"",
 		"Managers",
 		"เรื่องร้องเรียนได้รับการปฏิเสธคำร้อง/ตีกลับ",
 		fmt.Sprintf("เรื่องร้องเรียนเลขที่ %s ถูกตีกลับ/ปฏิเสธโดยเจ้าหน้าที่: %s", complaint.DocumentId, reason),

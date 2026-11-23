@@ -108,7 +108,7 @@ func main() {
 	kpiLogger := usecase.NewAsyncKPILogger(kpiRepo)
 	defer kpiLogger.Close()
 
-	emailSender := mail.NewSMTPEmailSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPEmail, cfg.SMTPPassword)
+	emailSender := mail.NewEmailSender(cfg.MailRelayURL, cfg.MailRelaySecret, cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPEmail, cfg.SMTPPassword)
 	storageProvider := storage.NewMinIOStorage(minioClient)
 
 	authUC := usecase.NewAuthUseCase(adminRepo, rtRepo, emailSender, cfg.FrontendURL)

@@ -196,6 +196,7 @@ type AdminUseCase interface {
 	CreateAdmin(admin *Admin) error
 	UpdateAdmin(admin *Admin) error
 	DeleteAdmin(id string) error
+	ResendActivation(id string) (string, error)
 }
 
 type AdminRoleRepository interface {
@@ -283,6 +284,12 @@ type AuthUseCase interface {
 	ForgotPassword(email string) error
 	VerifyToken(token, tokenType string) (*Admin, error)
 	ResetPassword(token, newPassword, tokenType string) error
+	UpdateProfile(id, name, lastName string) error
+}
+
+type UpdateProfileRequest struct {
+	Name     string `json:"name" validate:"required"`
+	LastName string `json:"last_name"`
 }
 
 type ForgotPasswordRequest struct {

@@ -245,13 +245,13 @@ func (r *dashboardRepository) resolveModuleCount(m domain.Module, auditCounts ma
 	var count int64 = 0
 
 	if strings.Contains(identifier, "ศูนย์") && (strings.Contains(identifier, "ร้องเรียน") || strings.Contains(identifier, "complaint")) {
-		// ศูนย์ร้องทุกข์ร้องเรียน (Complaint Center)
+		// ศูนย์ร้องเรียนร้องทุกข์ (Complaint Center)
 		count = auditCounts["complaint"] / 2
 		if count == 0 {
 			_ = r.db.Table("module_complaints").Count(&count).Error
 		}
 	} else if strings.Contains(identifier, "ร้องเรียน") || strings.Contains(identifier, "ร้องทุกข์") || strings.Contains(identifier, "complaint") {
-		// ร้องทุกข์ร้องเรียน (Complaint Citizen)
+		// ร้องเรียนร้องทุกข์ (Complaint Citizen)
 		count = auditCounts["complaint"]
 		if count == 0 {
 			_ = r.db.Table("module_complaints").Count(&count).Error

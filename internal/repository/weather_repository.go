@@ -220,7 +220,6 @@ func (r *weatherRepository) FetchAllSensors(ctx context.Context) ([]domain.Weath
 
 		var rawItems []domain.FahfonStationItem
 		nowBkk := time.Now().In(time.FixedZone("Asia/Bangkok", 7*3600))
-		timeStr := nowBkk.Format("15:04 น.")
 		isoTimeStr := nowBkk.Format(time.RFC3339)
 
 		if len(accounts) > 0 {
@@ -420,9 +419,30 @@ func (r *weatherRepository) FetchAllSensors(ctx context.Context) ([]domain.Weath
 				}
 			}
 
-			updatedTime := timeStr
+			// --- Online Status Evaluation ---
+			// A station is online only if:
+			// 1. TimeStampUTC > 0
+			// 2. Timestamp is recent (within 2 hours)
+			// 3. Telemetry parameters are actively reported (not all zero/empty)
+			isOnline := false
+			updatedTime := "ไม่มีข้อมูล"
+			isoUpdatedStr := isoTimeStr
+
 			if it.Position.TimeStampUTC > 0 {
-				updatedTime = time.Unix(it.Position.TimeStampUTC, 0).In(time.FixedZone("Asia/Bangkok", 7*3600)).Format("15:04 น.")
+				ts := time.Unix(it.Position.TimeStampUTC, 0)
+				timeDiff := time.Since(ts)
+				hasTelemetry := (temp != 0 || humidity != 0 || pm25 != 0 || rainRate != 0 || windSpeed != 0 || it.Parameters.PM10 != 0)
+
+				if timeDiff >= -5*time.Minute && timeDiff <= 2*time.Hour && hasTelemetry {
+					isOnline = true
+				}
+				updatedTime = ts.In(time.FixedZone("Asia/Bangkok", 7*3600)).Format("15:04 น.")
+				isoUpdatedStr = ts.Format(time.RFC3339)
+			}
+
+			onlineStatus := "offline"
+			if isOnline {
+				onlineStatus = "online"
 			}
 
 			sensorMap[serial] = domain.WeatherSensor{
@@ -459,10 +479,10 @@ func (r *weatherRepository) FetchAllSensors(ctx context.Context) ([]domain.Weath
 				Pressure:          pressure,
 				AirPressure:       pressure,
 				Status:            status,
-				OnlineStatus:      "online",
+				OnlineStatus:      onlineStatus,
 				TimeOnsite:        updatedTime,
 				LastUpdated:       updatedTime,
-				UpdatedAt:         isoTimeStr,
+				UpdatedAt:         isoUpdatedStr,
 			}
 		}
 

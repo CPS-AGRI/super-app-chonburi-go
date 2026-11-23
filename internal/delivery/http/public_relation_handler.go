@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"strconv"
+	"strings"
 	"super-app-chonburi-go/internal/domain"
 	"super-app-chonburi-go/pkg/jwtutil"
 
@@ -40,6 +41,7 @@ func (h *PublicRelationHandler) RegisterRoutes(router fiber.Router) {
 	group.Get("/", h.GetPaginated)
 	group.Get("/:id", h.GetByID)
 	group.Post("/", h.Create)
+	group.Post("/import-facebook", h.ImportFacebook)
 	group.Put("/:id", h.Update)
 	group.Delete("/:id", h.Delete)
 	group.Put("/:id/comments/:commentId/hide", h.HideComment)
@@ -175,6 +177,33 @@ func (h *PublicRelationHandler) Create(c fiber.Ctx) error {
 	}
 
 	return c.Status(201).JSON(fiber.Map{"success": true, "data": pr})
+}
+
+func (h *PublicRelationHandler) ImportFacebook(c fiber.Ctx) error {
+	var req domain.ImportFacebookRequest
+	if err := c.Bind().JSON(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "ข้อมูลคำขอไม่ถูกต้อง",
+		})
+	}
+
+	if strings.TrimSpace(req.URL) == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "กรุณาระบุ URL โพสต์ Facebook",
+		})
+	}
+
+	result, err := h.uc.ImportFacebook(c.Context(), req)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": err.Error(),
+		})
+	}
+
+	return c.JSON(fiber.Map{
+		"success": true,
+		"data":    result,
+	})
 }
 
 func (h *PublicRelationHandler) Update(c fiber.Ctx) error {

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -259,4 +260,18 @@ type PublicRelationUseCase interface {
 	GetWelcomeScreens() ([]MunicipalityWelcomeScreen, error)
 	UploadWelcomeScreen(screen *MunicipalityWelcomeScreen, adminID string) error
 	DeleteWelcomeScreen(id string) error
+
+	ImportFacebook(ctx context.Context, req ImportFacebookRequest) (*FacebookImportResult, error)
+}
+
+type ImportFacebookRequest struct {
+	URL string `json:"url" validate:"required"`
+}
+
+type FacebookImportResult struct {
+	Title         string     `json:"title"`
+	DescriptionTh string     `json:"description_th"`
+	Images        []string   `json:"images"`
+	PostedDate    *time.Time `json:"posted_date,omitempty"`
+	OriginalURL   string     `json:"original_url"`
 }

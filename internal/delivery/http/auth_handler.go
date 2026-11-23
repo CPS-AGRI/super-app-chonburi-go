@@ -22,6 +22,8 @@ func (h *AuthHandler) RegisterRoutes(app fiber.Router) {
 	auth.Post("/refresh", h.Refresh)
 	auth.Post("/logout", h.Logout)
 	auth.Get("/me", jwtutil.RequireAuth(), h.Me)
+	auth.Put("/profile", jwtutil.RequireAuth(), h.UpdateProfile)
+	auth.Post("/request-password-reset", jwtutil.RequireAuth(), h.RequestPasswordReset)
 	auth.Post("/forgot-password", h.ForgotPassword)
 	auth.Get("/verify-token", h.VerifyToken)
 	auth.Post("/reset-password", h.ResetPassword)
@@ -50,12 +52,14 @@ func (h *AuthHandler) Login(c fiber.Ctx) error {
 
 	return SuccessResponse(c, fiber.Map{
 		"user": fiber.Map{
-			"id":          admin.ID,
-			"email":       admin.Email,
-			"name":        admin.Name,
-			"last_name":   admin.LastName,
-			"role":        admin.Role,
-			"permissions": permissions,
+			"id":           admin.ID,
+			"email":        admin.Email,
+			"phone":        admin.Phone,
+			"phone_number": admin.Phone,
+			"name":         admin.Name,
+			"last_name":    admin.LastName,
+			"role":         admin.Role,
+			"permissions":  permissions,
 		},
 		"token":        token,
 		"refreshToken": refreshToken,
@@ -87,13 +91,15 @@ func (h *AuthHandler) Refresh(c fiber.Ctx) error {
 
 	return SuccessResponse(c, fiber.Map{
 		"user": fiber.Map{
-			"id":          admin.ID,
-			"email":       admin.Email,
-			"name":        admin.Name,
-			"last_name":   admin.LastName,
-			"role":        admin.Role,
-			"permissions": permissions,
-			"departments": admin.Departments,
+			"id":           admin.ID,
+			"email":        admin.Email,
+			"phone":        admin.Phone,
+			"phone_number": admin.Phone,
+			"name":         admin.Name,
+			"last_name":    admin.LastName,
+			"role":         admin.Role,
+			"permissions":  permissions,
+			"departments":  admin.Departments,
 		},
 		"token":        token,
 		"refreshToken": refreshToken,
@@ -131,13 +137,15 @@ func (h *AuthHandler) Me(c fiber.Ctx) error {
 
 	return SuccessResponse(c, fiber.Map{
 		"user": fiber.Map{
-			"id":          admin.ID,
-			"email":       admin.Email,
-			"name":        admin.Name,
-			"last_name":   admin.LastName,
-			"role":        admin.Role,
-			"permissions": permissions,
-			"departments": admin.Departments,
+			"id":           admin.ID,
+			"email":        admin.Email,
+			"phone":        admin.Phone,
+			"phone_number": admin.Phone,
+			"name":         admin.Name,
+			"last_name":    admin.LastName,
+			"role":         admin.Role,
+			"permissions":  permissions,
+			"departments":  admin.Departments,
 		},
 	})
 }
@@ -198,5 +206,41 @@ func (h *AuthHandler) ResetPassword(c fiber.Ctx) error {
 
 	return SuccessResponse(c, fiber.Map{
 		"message": "ตั้งรหัสผ่านใหม่สำเร็จเรียบร้อย สามารถเข้าสู่ระบบได้ทันที",
+	})
+}
+
+func (h *AuthHandler) UpdateProfile(c fiber.Ctx) error {
+	claims, ok := c.Locals("user").(*jwtutil.CustomClaims)
+	if !ok {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid session"})
+	}
+
+	var req domain.UpdateProfileRequest
+	if err := c.Bind().JSON(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ข้อมูลไม่ถูกต้อง"})
+	}
+
+	if err := h.uc.UpdateProfile(claims.ID, req.Name, req.LastName); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	return SuccessResponse(c, fiber.Map{
+		"message": "อัปเดตข้อมูลส่วนตัวสำเร็จเรียบร้อย",
+	})
+}
+
+func (h *AuthHandler) RequestPasswordReset(c fiber.Ctx) error {
+	claims, ok := c.Locals("user").(*jwtutil.CustomClaims)
+	if !ok {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid session"})
+	}
+
+	// Always trigger forgot password flow using the authenticated admin's own email
+	if err := h.uc.ForgotPassword(claims.Email); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	return SuccessResponse(c, fiber.Map{
+		"message": "ระบบได้ส่งลิงก์สำหรับรีเซ็ตรหัสผ่านไปยังอีเมลของคุณ (" + claims.Email + ") เรียบร้อยแล้ว",
 	})
 }
