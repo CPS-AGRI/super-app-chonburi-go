@@ -1,6 +1,7 @@
 package http
 
 import (
+	"strconv"
 	"super-app-chonburi-go/internal/domain"
 	"super-app-chonburi-go/pkg/jwtutil"
 
@@ -30,6 +31,19 @@ func (h *DepartmentHandler) GetDepartments(c fiber.Ctx) error {
 	var query domain.DepartmentQuery
 	if err := c.Bind().Query(&query); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid query parameters"})
+	}
+	if query.PageNumber <= 0 {
+		if pn, err := strconv.Atoi(c.Query("pageNumber")); err == nil && pn > 0 {
+			query.PageNumber = pn
+		}
+	}
+	if query.PageSize <= 0 {
+		if ps, err := strconv.Atoi(c.Query("pageSize")); err == nil && ps > 0 {
+			query.PageSize = ps
+		}
+	}
+	if query.PageSize > 1000 {
+		query.PageSize = 1000
 	}
 
 	result, err := h.uc.GetDepartments(query)

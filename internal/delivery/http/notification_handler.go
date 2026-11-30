@@ -159,8 +159,8 @@ func (h *NotificationHandler) GetNotifications(c fiber.Ctx) error {
 			}
 
 			if isSuperAdmin {
-				// SuperAdmin: สามารถตรวจสอบแจ้งเตือนทั้งหมดของฝั่ง Admin ได้
-				query = query.Where("type = 'admin'")
+				// SuperAdmin: รับเฉพาะแจ้งเตือนที่ระบุส่งถึงตัวเองโดยตรงเท่านั้น
+				query = query.Where("type = 'admin' AND user_admin_id = ?", userUUID)
 			} else if isEmployee {
 				// ข้อกำหนดที่ 4: พนักงานระดับปฏิบัติงาน ได้ Noti เฉพาะงานที่ตนได้รับมอบหมายตรงๆ เท่านั้น
 				query = query.Where("type = 'admin' AND user_admin_id = ?", userUUID)

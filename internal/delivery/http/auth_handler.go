@@ -60,6 +60,7 @@ func (h *AuthHandler) Login(c fiber.Ctx) error {
 			"last_name":    admin.LastName,
 			"role":         admin.Role,
 			"permissions":  permissions,
+			"departments":  admin.Departments,
 		},
 		"token":        token,
 		"refreshToken": refreshToken,

@@ -94,6 +94,7 @@ type weatherRepository struct {
 	l1Mu       sync.RWMutex
 	l1Cache    []domain.WeatherSensor
 	l1CachedAt time.Time
+	cacheGen   uint64
 
 	// Spatial Resolver: tracks serials already resolved to subdistrict (resolve once per serial lifetime)
 	resolvedMu    sync.RWMutex
@@ -150,6 +151,7 @@ func (r *weatherRepository) FlushCache(ctx context.Context) {
 	r.l1Mu.Lock()
 	r.l1Cache = nil
 	r.l1CachedAt = time.Time{}
+	r.cacheGen++
 	r.l1Mu.Unlock()
 
 	if r.rdb != nil {
@@ -206,6 +208,10 @@ func (r *weatherRepository) FetchAllSensors(ctx context.Context) ([]domain.Weath
 
 	// 3. SingleFlight: Prevent Thundering Herd / Cache Stampede
 	val, err, _ := r.sf.Do("fetch_chonburi_core_stations", func() (any, error) {
+		r.l1Mu.RLock()
+		startGen := r.cacheGen
+		r.l1Mu.RUnlock()
+
 		accounts, err := r.GetActiveAccounts(ctx)
 		if err != nil {
 			log.Printf("⚠️ [Weather Repo] Failed to load active accounts from DB: %v", err)
@@ -508,14 +514,17 @@ func (r *weatherRepository) FetchAllSensors(ctx context.Context) ([]domain.Weath
 			}(sensors)
 		}
 
-		// Update L1 Cache
+		// Update L1 & L2 Cache only if cache wasn't flushed while this fetch was in-flight
 		r.l1Mu.Lock()
-		r.l1Cache = sensors
-		r.l1CachedAt = time.Now()
+		isStaleGen := r.cacheGen != startGen
+		if !isStaleGen {
+			r.l1Cache = sensors
+			r.l1CachedAt = time.Now()
+		}
 		r.l1Mu.Unlock()
 
 		// Update L2 Redis Cache
-		if r.rdb != nil && len(sensors) > 0 {
+		if !isStaleGen && r.rdb != nil && len(sensors) > 0 {
 			go func(data []domain.WeatherSensor) {
 				if b, err := json.Marshal(data); err == nil {
 					_ = r.rdb.Set(context.Background(), redisKeyWeatherSensorsAll, b, redisTTLWeatherSensorsAll).Err()

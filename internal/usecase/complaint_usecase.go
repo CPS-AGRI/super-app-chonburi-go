@@ -458,6 +458,40 @@ func (u *complaintUseCase) AssignComplaint(id string, assigneeID string, descrip
 		return err
 	}
 
+	// Enforce department membership: 1 admin can belong to multiple service groups (departments).
+	// Allow assignment if assignee belongs to the complaint's department OR shares any department with the assigner.
+	if u.adminRepo != nil {
+		allowedDepts := make(map[string]bool)
+		if complaint.DepartmentId != nil && *complaint.DepartmentId != "" {
+			allowedDepts[*complaint.DepartmentId] = true
+		}
+		if adminID != "" {
+			if assigner, err := u.adminRepo.GetByID(adminID); err == nil && assigner != nil {
+				for _, d := range assigner.Departments {
+					if d.ID != "" {
+						allowedDepts[d.ID] = true
+					}
+				}
+			}
+		}
+		if len(allowedDepts) > 0 {
+			assignee, err := u.adminRepo.GetByID(assigneeID)
+			if err != nil || assignee == nil {
+				return errors.New("ไม่พบข้อมูลเจ้าหน้าที่ผู้รับมอบหมาย")
+			}
+			inAllowedDept := assignee.ID == adminID
+			for _, dept := range assignee.Departments {
+				if allowedDepts[dept.ID] {
+					inAllowedDept = true
+					break
+				}
+			}
+			if !inAllowedDept {
+				return errors.New("FORBIDDEN: เจ้าหน้าที่ที่เลือกไม่ได้สังกัดอยู่ในกลุ่มบริการ/กองงานเดียวกับท่านหรือกองงานที่รับผิดชอบเรื่องนี้")
+			}
+		}
+	}
+
 	oldStatus := complaint.Status
 	dispatchDuration := time.Since(complaint.CreatedDate).Seconds()
 	slaTarget := int64(24 * 3600)
@@ -500,7 +534,7 @@ func (u *complaintUseCase) AssignComplaint(id string, assigneeID string, descrip
 	if parsedAssignee, err := uuid.Parse(assigneeID); err == nil {
 		SendNotificationToAdmin(
 			parsedAssignee,
-			"ท่านได้รับมอบหมายงานร้องทุกข์ใหม่",
+			"ท่านได้รับมอบหมายงานร้องเรียนร้องทุกข์ใหม่",
 			fmt.Sprintf("คุณได้รับการแต่งตั้งเป็นผู้ดูแลเคสรหัส %s โปรดดำเนินการตรวจสอบเรื่องและอัปเดตความก้าวหน้า", complaint.DocumentId),
 			complaint.ID.String(),
 			"in_progress",
@@ -579,7 +613,7 @@ func (u *complaintUseCase) RejectComplaint(id string, reason string, adminID str
 	if err == nil && muni.ComplaintMode == "direct" {
 		activityDesc = "ตีกลับเรื่อง (ถูกปฏิเสธ): " + reason
 	} else {
-		activityDesc = "ตีกลับเรื่องไปยังศูนย์ร้องทุกข์: " + reason
+		activityDesc = "ตีกลับเรื่องไปยังศูนย์ร้องเรียนร้องทุกข์: " + reason
 	}
 
 	complaint.Status = status

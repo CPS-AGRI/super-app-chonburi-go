@@ -322,10 +322,10 @@ type PaginatedAdminResponse struct {
 }
 
 type DepartmentQuery struct {
-	PageNumber int
-	PageSize   int
-	Name       string
-	Status     string
+	PageNumber int    `query:"page_number"`
+	PageSize   int    `query:"page_size"`
+	Name       string `query:"name"`
+	Status     string `query:"status"`
 }
 
 type PaginatedResponse[T any] struct {
