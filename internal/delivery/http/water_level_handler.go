@@ -27,6 +27,10 @@ func (h *WaterLevelHandler) RegisterRoutes(router fiber.Router) {
 		g.Get("/stations", h.GetStations)
 		g.Get("/devices/:serial", h.GetDeviceDetail)
 		g.Get("/stations/:serial", h.GetDeviceDetail)
+		g.Get("/devices/:serial/metadata", h.GetStationMetadata)
+		g.Get("/stations/:serial/metadata", h.GetStationMetadata)
+		g.Put("/devices/:serial/metadata", h.UpdateStationMetadata)
+		g.Put("/stations/:serial/metadata", h.UpdateStationMetadata)
 		g.Get("/devices/:serial/history", h.GetDeviceHistory)
 		g.Get("/stations/:serial/history", h.GetDeviceHistory)
 		g.Get("/devices/:serial/stats", h.GetDeviceHistory)
@@ -442,4 +446,49 @@ func (h *WaterLevelHandler) UpdateCardTemplates(c fiber.Ctx) error {
 		"message": "Card template updated successfully",
 	})
 }
+
+// --- Station Metadata & Custom Aliases Handlers ---
+
+func (h *WaterLevelHandler) GetStationMetadata(c fiber.Ctx) error {
+	ctx := c.Context()
+	serial := c.Params("serial")
+	meta, err := h.useCase.GetStationMetadata(ctx, serial)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"success": false,
+			"error":   "Station metadata not found",
+		})
+	}
+	return c.JSON(fiber.Map{
+		"success": true,
+		"data":    meta,
+	})
+}
+
+func (h *WaterLevelHandler) UpdateStationMetadata(c fiber.Ctx) error {
+	ctx := c.Context()
+	serial := c.Params("serial")
+	var req domain.RiverStationMetadata
+	if err := c.Bind().JSON(&req); err != nil {
+		if errBody := c.Bind().Body(&req); errBody != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"success": false,
+				"error":   "Invalid request body",
+			})
+		}
+	}
+	req.Serial = serial
+	if err := h.useCase.UpsertStationMetadata(ctx, &req); err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"success": false,
+			"error":   err.Error(),
+		})
+	}
+	return c.JSON(fiber.Map{
+		"success": true,
+		"data":    req,
+		"message": "Station metadata updated successfully",
+	})
+}
+
 

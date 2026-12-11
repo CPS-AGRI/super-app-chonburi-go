@@ -48,6 +48,7 @@ type WaterLevelRepository interface {
 
 	// Persistent Metadata & Alert Settings
 	UpsertRiverStationMetadata(ctx context.Context, meta *domain.RiverStationMetadata) error
+	GetRiverStationMetadata(ctx context.Context, serial string) (*domain.RiverStationMetadata, error)
 	GetAllRiverStationMetadata(ctx context.Context) (map[string]domain.RiverStationMetadata, error)
 	GetAlertSettings(ctx context.Context) ([]domain.WeatherAlertSetting, error)
 	CreateAlertSetting(ctx context.Context, item *domain.WeatherAlertSetting) error
@@ -568,10 +569,36 @@ func (r *waterLevelRepository) UpsertRiverStationMetadata(ctx context.Context, m
 		return nil
 	}
 	meta.UpdatedAt = time.Now()
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "serial"}},
-		DoUpdates: clause.AssignmentColumns([]string{"subdistrict", "district", "latitude", "longitude", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{
+			"custom_name", "pole_code", "landmark_desc", "subdistrict", "district",
+			"admin_zone", "latitude", "longitude", "updated_by", "updated_at",
+		}),
 	}).Create(meta).Error
+
+	// Invalidate L1 & Redis caches so changes take effect immediately
+	r.l1Mu.Lock()
+	r.l1Cache = nil
+	r.l1Mu.Unlock()
+
+	if r.rdb != nil {
+		_ = r.rdb.Del(ctx, fmt.Sprintf("chonburi:water:stations:%s", r.cfg.RiverMunicipalityID)).Err()
+	}
+
+	return err
+}
+
+func (r *waterLevelRepository) GetRiverStationMetadata(ctx context.Context, serial string) (*domain.RiverStationMetadata, error) {
+	if r.db == nil {
+		return nil, fmt.Errorf("database connection unavailable")
+	}
+	var meta domain.RiverStationMetadata
+	err := r.db.WithContext(ctx).Where("serial = ?", serial).First(&meta).Error
+	if err != nil {
+		return nil, err
+	}
+	return &meta, nil
 }
 
 func (r *waterLevelRepository) GetAllRiverStationMetadata(ctx context.Context) (map[string]domain.RiverStationMetadata, error) {

@@ -21,6 +21,8 @@ type Config struct {
 	SMTPPort           string
 	SMTPEmail          string
 	SMTPPassword       string
+	MailRelayURL       string
+	MailRelaySecret    string
 	CORSAllowedOrigins string
 	MinIO              MinIOConfig
 	Redis              RedisConfig
@@ -142,6 +144,22 @@ func LoadConfig() *Config {
 		appEnv = "development"
 	}
 
+	mailRelayURL := strings.TrimSpace(os.Getenv("MAIL_RELAY_URL"))
+	if mailRelayURL == "" && (appEnv == "production" || appEnv == "prod") {
+		mailRelayURL = "http://10.1.2.25:50060/api/v1/mail/send"
+	}
+
+	mailRelaySecret := strings.TrimSpace(os.Getenv("MAIL_RELAY_SECRET"))
+	if mailRelaySecret == "" {
+		mailRelaySecret = strings.TrimSpace(os.Getenv("SMS_RELAY_SECRET"))
+	}
+	if mailRelaySecret == "" {
+		mailRelaySecret = strings.TrimSpace(os.Getenv("M2M_SECRET_KEY"))
+	}
+	if mailRelaySecret == "" {
+		mailRelaySecret = "c1cb26afd0acfc5568fc8d2e8c534e2b66a071a0a407119aae1ff0317592edee"
+	}
+
 	redisHost := os.Getenv("REDIS_HOST")
 	if redisHost == "" {
 		redisHost = "127.0.0.1"
@@ -200,6 +218,8 @@ func LoadConfig() *Config {
 		SMTPPort:             smtpPort,
 		SMTPEmail:            smtpEmail,
 		SMTPPassword:         smtpPassword,
+		MailRelayURL:         mailRelayURL,
+		MailRelaySecret:      mailRelaySecret,
 		CORSAllowedOrigins:   corsAllowedOrigins,
 		RiverServiceURL:      riverServiceURL,
 		RiverGo2RTCURL:       riverGo2RTCURL,

@@ -30,6 +30,10 @@ type WaterLevelUseCase interface {
 	RelayWebRTCOffer(ctx context.Context, serial, sdpOffer string) (string, error)
 	UpdateStationThresholds(ctx context.Context, serial string, req *domain.UpdateStationThresholdsRequest) error
 
+	// Persistent Metadata
+	GetStationMetadata(ctx context.Context, serial string) (*domain.RiverStationMetadata, error)
+	UpsertStationMetadata(ctx context.Context, meta *domain.RiverStationMetadata) error
+
 	// Alert Notification Rules & Card Templates
 	GetAlertSettings(ctx context.Context) ([]domain.WeatherAlertSetting, error)
 	CreateAlertSetting(ctx context.Context, item *domain.WeatherAlertSetting) error
@@ -177,7 +181,7 @@ func (u *waterLevelUseCase) GetStations(ctx context.Context) ([]domain.WaterStat
 
 		sub, dist := repository.ResolveSubdistrict(lat, lng)
 		meta, hasMeta := metadataMap[dev.Serial]
-		if !hasMeta || meta.Subdistrict == "" {
+		if !hasMeta {
 			go func(s, name, subD, distD string, lt, lg float64) {
 				_ = u.repo.UpsertRiverStationMetadata(context.Background(), &domain.RiverStationMetadata{
 					Serial:      s,
@@ -205,10 +209,20 @@ func (u *waterLevelUseCase) GetStations(ctx context.Context) ([]domain.WaterStat
 			locName = fmt.Sprintf("ต.%s อ.%s", sub, dist)
 		}
 
+		stName := dev.Name
+		if meta.CustomName != "" {
+			stName = meta.CustomName
+		}
+
+		poleCode := meta.PoleCode
+		if poleCode == "" {
+			poleCode = dev.Name
+		}
+
 		st := domain.WaterStation{
 			ID:              dev.Serial,
 			Serial:          dev.Serial,
-			Name:            dev.Name,
+			Name:            stName,
 			LocationName:    locName,
 			Lat:             lat,
 			Lng:             lng,
@@ -225,7 +239,7 @@ func (u *waterLevelUseCase) GetStations(ctx context.Context) ([]domain.WaterStat
 			UpdatedAt:       iso8601,
 			SnapshotURL:     dev.SnapshotURL0,
 			CCTV:            dev.CCTVStreamURL,
-			CommonSizeName:  dev.Name,
+			CommonSizeName:  poleCode,
 			PctToBank:       pctToBank,
 			SensorMode:      sensorMode,
 			BottomToBankCM:  dev.BottomToBankCM,
@@ -307,14 +321,21 @@ func (u *waterLevelUseCase) GetDeviceDetail(ctx context.Context, serial string) 
 	}
 
 	locName := dev.OrganizationName
-	if locName == "" || locName == "samphran" {
+	if meta, hasMeta := metadataMap[dev.Serial]; hasMeta && meta.LandmarkDesc != "" {
+		locName = meta.LandmarkDesc
+	} else if locName == "" || locName == "samphran" {
 		locName = fmt.Sprintf("ต.%s อ.%s", sub, dist)
+	}
+
+	devName := dev.Name
+	if meta, hasMeta := metadataMap[dev.Serial]; hasMeta && meta.CustomName != "" {
+		devName = meta.CustomName
 	}
 
 	return &domain.WaterDeviceDetail{
 		ID:              dev.Serial,
 		Serial:          dev.Serial,
-		Name:            dev.Name,
+		Name:            devName,
 		Location:        locName,
 		Lat:             lat,
 		Lng:             lng,
@@ -531,5 +552,13 @@ func (u *waterLevelUseCase) GetCardTemplates(ctx context.Context) (map[string]st
 
 func (u *waterLevelUseCase) UpdateCardTemplate(ctx context.Context, severity, backgroundURL, updatedBy string) error {
 	return u.repo.UpdateCardTemplate(ctx, severity, backgroundURL, updatedBy)
+}
+
+func (u *waterLevelUseCase) GetStationMetadata(ctx context.Context, serial string) (*domain.RiverStationMetadata, error) {
+	return u.repo.GetRiverStationMetadata(ctx, serial)
+}
+
+func (u *waterLevelUseCase) UpsertStationMetadata(ctx context.Context, meta *domain.RiverStationMetadata) error {
+	return u.repo.UpsertRiverStationMetadata(ctx, meta)
 }
 

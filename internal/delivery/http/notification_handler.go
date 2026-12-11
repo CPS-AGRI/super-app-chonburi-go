@@ -1,6 +1,7 @@
 package http
 
 import (
+	"strings"
 	"super-app-chonburi-go/internal/domain"
 	"super-app-chonburi-go/internal/usecase"
 	"super-app-chonburi-go/pkg/jwtutil"
@@ -10,6 +11,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+var notifCenterModuleID = uuid.MustParse("d01b2ce5-34a9-498b-bba0-b1b8360f1ea9")
 
 type NotificationHandler struct {
 	db         *gorm.DB
@@ -112,13 +115,8 @@ func (h *NotificationHandler) GetNotifications(c fiber.Ctx) error {
 	query := h.db.Model(&domain.ModuleNotification{})
 
 	if adminCount > 0 {
-		// Super admin ไม่ต้องมีแจ้งเตือน
-		if claims.Role == "SuperAdmin" {
-			return SuccessResponse(c, []domain.ModuleNotification{})
-		}
-
 		var admin domain.Admin
-		if err := h.db.Preload("Departments").Where("id = ?", userUUID).First(&admin).Error; err == nil {
+		if err := h.db.Preload("Role").Preload("Departments").Preload("Departments.Modules").Where("id = ?", userUUID).First(&admin).Error; err == nil {
 			var deptIDs []uuid.UUID
 			for _, dept := range admin.Departments {
 				if parsedDeptID, err := uuid.Parse(dept.ID); err == nil {
@@ -126,22 +124,63 @@ func (h *NotificationHandler) GetNotifications(c fiber.Ctx) error {
 				}
 			}
 
-			if claims.Role == "Managers" {
-				// หัวหน้างาน (Managers): เห็นเรื่องของตนเอง และ เรื่องแผนกที่เป็นระดับผู้บริหาร
-				if len(deptIDs) > 0 {
-					query = query.Where("type = 'admin' AND (user_admin_id = ? OR (department_id IN (?) AND role = 'Managers') OR (department_id IS NULL AND role = 'Managers'))",
-						userUUID, deptIDs)
-				} else {
-					query = query.Where("type = 'admin' AND (user_admin_id = ? OR role = 'Managers')",
-						userUUID)
+			// Normalized role resolution (Case-insensitive & alias fallback)
+			roleType := claims.Role
+			if admin.Role != nil && admin.Role.Type != "" {
+				roleType = admin.Role.Type
+			}
+			roleLower := strings.ToLower(roleType)
+			isSuperAdmin := roleLower == "superadmin" || roleLower == "super_admin"
+			isManager := roleLower == "managers" || roleLower == "manager" || roleLower == "supervisor" || strings.Contains(roleLower, "หัวหน้า")
+			isEmployee := roleLower == "employees" || roleLower == "employee" || roleLower == "staff" || strings.Contains(roleLower, "ปฏิบัติการ")
+
+			// Check if admin has access/responsibility for Complaint Center
+			hasCenterPermission := isSuperAdmin
+			if !hasCenterPermission {
+				for _, p := range claims.Permissions {
+					if p == "ModuleComplaintCenter" {
+						hasCenterPermission = true
+						break
+					}
 				}
-			} else if claims.Role == "Employees" {
-				// พนักงานปฏิบัติการ (Employees): เห็นเฉพาะที่รับมอบหมายตรงๆ หรือแบบภาษีในระดับปฏิบัติการ
-				if len(deptIDs) > 0 {
-					query = query.Where("type = 'admin' AND (user_admin_id = ? OR (department_id IN (?) AND role = 'Employees') OR (department_id IS NULL AND role = 'Employees'))",
+			}
+			if !hasCenterPermission {
+				for _, dept := range admin.Departments {
+					for _, mod := range dept.Modules {
+						if mod.ID == notifCenterModuleID.String() || mod.NameTh == "ศูนย์ร้องทุกข์" || mod.NameEn == "Complaint Center" {
+							hasCenterPermission = true
+							break
+						}
+					}
+					if hasCenterPermission {
+						break
+					}
+				}
+			}
+
+			if isSuperAdmin {
+				// SuperAdmin: รับเฉพาะแจ้งเตือนที่ระบุส่งถึงตัวเองโดยตรงเท่านั้น
+				query = query.Where("type = 'admin' AND user_admin_id = ?", userUUID)
+			} else if isEmployee {
+				// ข้อกำหนดที่ 4: พนักงานระดับปฏิบัติงาน ได้ Noti เฉพาะงานที่ตนได้รับมอบหมายตรงๆ เท่านั้น
+				query = query.Where("type = 'admin' AND user_admin_id = ?", userUUID)
+			} else if isManager {
+				// ข้อกำหนดที่ 2 & 5: ระดับหัวหน้างาน (Managers)
+				// 1. งานที่ตนเองได้รับมอบหมายตรงๆ (user_admin_id = me)
+				// 2. งานของกองงานที่ศูนย์จ่ายงานมาให้ (department_id IN deptIDs)
+				// 3. งานส่วนกลาง / งานตีกลับเข้าศูนย์ (กรณีมีสิทธิ์ดูแลศูนย์ร้องทุกข์)
+				managerRoleCond := "(role ILIKE '%manager%' OR role ILIKE '%supervisor%' OR role IS NULL)"
+				if hasCenterPermission && len(deptIDs) > 0 {
+					query = query.Where("type = 'admin' AND (user_admin_id = ? OR (department_id IN (?) AND "+managerRoleCond+") OR ((department_id IS NULL OR module_id = ?) AND "+managerRoleCond+"))",
+						userUUID, deptIDs, notifCenterModuleID)
+				} else if hasCenterPermission {
+					query = query.Where("type = 'admin' AND (user_admin_id = ? OR ((department_id IS NULL OR module_id = ?) AND "+managerRoleCond+"))",
+						userUUID, notifCenterModuleID)
+				} else if len(deptIDs) > 0 {
+					query = query.Where("type = 'admin' AND (user_admin_id = ? OR (department_id IN (?) AND "+managerRoleCond+"))",
 						userUUID, deptIDs)
 				} else {
-					query = query.Where("type = 'admin' AND (user_admin_id = ? OR role = 'Employees')",
+					query = query.Where("type = 'admin' AND (user_admin_id = ? OR "+managerRoleCond+")",
 						userUUID)
 				}
 			} else {
@@ -151,7 +190,6 @@ func (h *NotificationHandler) GetNotifications(c fiber.Ctx) error {
 			query = query.Where("type = 'admin' AND user_admin_id = ?", userUUID)
 		}
 	} else {
-
 		query = query.Where("user_id = ? AND type = 'user'", userUUID)
 	}
 

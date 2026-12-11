@@ -2,12 +2,16 @@ package usecase
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
+	"sync"
 	"super-app-chonburi-go/internal/domain"
+	"super-app-chonburi-go/pkg/facebook"
 	"super-app-chonburi-go/pkg/storage"
 	"time"
 
@@ -734,4 +738,93 @@ func (u *publicRelationUseCase) DeleteWelcomeScreen(id string) error {
 	}
 
 	return nil
+}
+
+func (u *publicRelationUseCase) ImportFacebook(ctx context.Context, req domain.ImportFacebookRequest) (*domain.FacebookImportResult, error) {
+	extracted, err := facebook.FetchFacebookPost(ctx, req.URL)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &domain.FacebookImportResult{
+		Title:         extracted.Title,
+		DescriptionTh: extracted.Content,
+		PostedDate:    extracted.PostedDate,
+		OriginalURL:   extracted.OriginalURL,
+		Images:        make([]string, 0),
+	}
+
+	// Concurrently stream up to 4 images to MinIO storage
+	if len(extracted.ImageURLs) > 0 {
+		type uploadItem struct {
+			index int
+			url   string
+		}
+
+		limit := len(extracted.ImageURLs)
+		if limit > 20 {
+			limit = 20
+		}
+
+		client := &http.Client{Timeout: 10 * time.Second}
+		var wg sync.WaitGroup
+		resultsChan := make(chan uploadItem, limit)
+
+		for i := 0; i < limit; i++ {
+			wg.Add(1)
+			go func(idx int, imgURL string) {
+				defer wg.Done()
+
+				req, err := http.NewRequestWithContext(ctx, http.MethodGet, imgURL, nil)
+				if err != nil {
+					return
+				}
+				req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+				req.Header.Set("Referer", "https://www.facebook.com/")
+				req.Header.Set("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+
+				resp, err := client.Do(req)
+				if err != nil || resp.StatusCode != http.StatusOK {
+					if resp != nil && resp.Body != nil {
+						_ = resp.Body.Close()
+					}
+					return
+				}
+				defer resp.Body.Close()
+
+				contentType := resp.Header.Get("Content-Type")
+				ext := ".jpg"
+				if strings.Contains(contentType, "image/png") {
+					ext = ".png"
+				} else if strings.Contains(contentType, "image/webp") {
+					ext = ".webp"
+				}
+
+				filename := fmt.Sprintf("%s%s", uuid.New().String(), ext)
+				minioURL, err := u.storageProvider.Upload(resp.Body, filename)
+				if err == nil && minioURL != "" {
+					resultsChan <- uploadItem{index: idx, url: minioURL}
+				}
+			}(i, extracted.ImageURLs[i])
+		}
+
+		wg.Wait()
+		close(resultsChan)
+
+		// Collect in order
+		orderedImages := make([]string, limit)
+		for item := range resultsChan {
+			if item.index < limit {
+				orderedImages[item.index] = item.url
+			}
+		}
+
+		for _, img := range orderedImages {
+			if img != "" {
+				result.Images = append(result.Images, img)
+			}
+		}
+	}
+
+	return result, nil
 }

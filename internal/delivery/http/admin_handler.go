@@ -21,6 +21,7 @@ func (h *AdminHandler) RegisterRoutes(router fiber.Router) {
 	group.Get("", h.GetAdmins)
 	group.Get("/:id", h.GetAdminByID)
 	group.Post("", h.CreateAdmin)
+	group.Post("/:id/resend-activation", h.ResendActivation)
 	group.Put("/:id", h.UpdateAdmin)
 	group.Delete("/:id", h.DeleteAdmin)
 }
@@ -123,4 +124,21 @@ func (h *AdminHandler) DeleteAdmin(c fiber.Ctx) error {
 	}
 
 	return SuccessResponse(c, fiber.Map{"status": "deleted"})
+}
+
+func (h *AdminHandler) ResendActivation(c fiber.Ctx) error {
+	id := c.Params("id")
+	if id == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID is required"})
+	}
+
+	link, err := h.adminUseCase.ResendActivation(id)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	return SuccessResponse(c, fiber.Map{
+		"message":         "ส่งอีเมลคำเชิญและสร้างลิงก์สำเร็จ",
+		"activation_link": link,
+	})
 }
